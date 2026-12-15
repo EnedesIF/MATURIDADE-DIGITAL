@@ -241,6 +241,8 @@ footer{text-align:center;padding:20px;font-size:11px;color:var(--cinza-m);border
   <select id="filtro-turma" onchange="aplicarFiltro()">
     <option value="">Todos os cursos</option>
   </select>
+  <button class="btn-pdf" onclick="carregarTudo(true)" title="Buscar os dados mais recentes do banco">🔄 Atualizar</button>
+  <span id="ultima-atualizacao" style="font-size:11px;color:var(--cinza-m)"></span>
   <span id="filtro-status" style="font-size:11px;color:var(--cinza-m)"></span>
   <button class="btn-pdf" onclick="window.print()">📄 PDF</button>
   <button class="btn-export" onclick="exportCSV()">⬇ Excel</button>
@@ -576,12 +578,13 @@ function irPara(id,el){
   if(id==='ranking'&&allData.length>0){ rankPage=1; renderRanking(); }
 }
 
-async function carregarTudo(){
+async function carregarTudo(silencioso){
   // Busca todos os registros com paginação (PostgREST limita 1000/página por default)
   let comp=[], from=0, PAGE=1000;
   while(true){
     const {data,error}=await supa.from('comparativo_participante').select('*').range(from,from+PAGE-1);
     if(error){
+      if(silencioso) return;
       document.getElementById('loading').innerHTML='<p style="color:#ef4444;font-size:14px">Erro ao carregar dados. Verifique a conexão.</p>';
       return;
     }
@@ -591,11 +594,20 @@ async function carregarTudo(){
     from+=PAGE;
   }
   if(comp.length===0){
+    if(silencioso) return;
     document.getElementById('loading').innerHTML='<p style="color:#ef4444;font-size:14px">Nenhum dado encontrado.</p>';
     return;
   }
   // Filtrar turmas fora do escopo ENEDES/ABDI
   allData=comp.sort((a,b)=>b.evolucao-a.evolucao);
+  if(silencioso){
+    // Atualização automática: mantém os filtros escolhidos e só redesenha os números
+    ['antes','depois'].forEach(m=>{const el=document.getElementById(m+'-tbody'); if(el) delete el.dataset.loaded;});
+    const tSel=document.getElementById('filtro-turma').value, aSel=document.getElementById('filtro-ano').value;
+    if(tSel||aSel) aplicarFiltro(); else { filtered=[]; renderDashboard(allData); }
+    atualizarHora();
+    return;
+  }
 
   // Popular filtro de anos (extrai ano de data_inicial ou turma)
   const anos=[...new Set(comp.map(r=>{
@@ -927,7 +939,12 @@ function renderCobertura(data) {
 
 // INIT
 filtered=allData;
-carregarTudo();
+function atualizarHora(){
+  const e=document.getElementById('ultima-atualizacao');
+  if(e) e.textContent='Atualizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · atualiza sozinho a cada 1 min';
+}
+carregarTudo().then(atualizarHora);
+setInterval(()=>carregarTudo(true),60000);
 </script>
 </body>
 </html>
